@@ -1,0 +1,101 @@
+import type { Request, Response } from "express";
+import { User } from "../models/index.ts";
+import { CreateUserDTO } from "../dtos/users/CreateUserDto.ts";
+import { UserResponseDTO } from "../dtos/users/UserResponseDTO.ts";
+import type { IUser } from "../models/User.ts";
+import { hashPassword } from "../utils/password.util.ts";
+
+function userWithoutCredentials(user: IUser) {
+  const { password, refreshToken, ...data } = user.toJSON();
+  return data;
+}
+
+export class UserController {
+  constructor() {}
+
+  public async getAllUsers(_req: Request, res: Response) {
+    try {
+      const users = await User.findAll();
+      res.json(users.map(u => UserResponseDTO.create(u)));
+    } catch (error) {
+      console.log(error);
+      res.status(500).json({ message: "internal server error" });
+    }
+  }
+
+  public async getUserById(req: Request, res: Response) {
+    try {
+      const id = Number(req.params.id);
+      
+      const user = await User.findByPk(id);
+      if (!user) {
+        return res.status(404).json({ message: "user not found" });
+      }
+      const dto = UserResponseDTO.create(user);
+      res.json(dto);
+      //data transfer object 
+    } catch (error) {
+      res.status(500).json({ message: "internal server error" });
+    }
+  }
+//vitest supertest 
+  public async createUser(req: Request, res: Response) {
+    try {
+      const { password, ...data } = CreateUserDTO.create(req.body);
+      const user = await User.create({ ...data, password: await hashPassword(password) });
+      res.status(201).json({ message: 'user created', user: userWithoutCredentials(user) });
+    } catch (error) {
+        // TODO: global error handler
+        console.log(error)
+        res.status(500).json({message: 'internal server error'});
+    }
+  }
+
+   public async deleteUser(req: Request, res: Response) {
+    try {
+      const id = Number(req.params.id);
+      const user = await User.findByPk(id);
+      if (!user) {
+        return res.status(404).json({ message: "user not found" });
+      }
+    //   await user.destroy();
+      user.isActive = false;
+      await user.save();
+      res.json({message:'user deleted'});
+    } catch (error) {
+      res.status(500).json({ message: "internal server error" });
+    }
+  }
+
+  // DTO
+  // express-validator
+  public async updateUser(req: Request, res: Response) {
+    try {
+      const id = Number(req.params.id);
+      const { name, lastName, email, password, age, role } = req.body;
+      const user = await User.findByPk(id);
+      if (!user) {
+        return res.status(404).json({ message: "user not found" });
+      }
+
+      if (password !== undefined) {
+        if (typeof password !== 'string' || !password.trim()) {
+          return res.status(400).json({ message: 'invalid password' });
+        }
+        user.password = await hashPassword(password);
+      }
+
+      user.name = name;
+      user.lastName = lastName;
+      user.email = email;
+      user.age = age;
+      user.role = role;
+
+      await user.save();
+      res.json({ message: 'user updated', user: userWithoutCredentials(user) });
+    
+    } catch (error) {
+      res.status(500).json({ message: "internal server error" });
+    }
+  }
+}
